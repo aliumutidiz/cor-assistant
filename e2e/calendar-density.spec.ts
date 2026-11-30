@@ -61,15 +61,67 @@ test('busy month stays bounded with every item available in the selected-day lis
   await expect(page.locator('.assistant-panel')).not.toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: '.runtime/screenshots/calendar-month-desktop.png', fullPage: true });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(cell.locator('.month-previews')).not.toBeVisible();
-  await cell.locator('.month-mobile-count').click();
-  await expect(page.getByRole('dialog')).toBeVisible();
-  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Monday 19 October' })).toBeInViewport();
-  await expect(page.locator('.month-agenda-event')).toHaveCount(12);
+});
+
+test('phone month shows the full schedule inline and dates jump to their items', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.route('**/api/planner?*', (route) =>
+    route.fulfill({
+      json: {
+        partial: false,
+        items: [
+          {
+            id: 'completed-plan',
+            source: 'program',
+            sourceId: 'weekly-plan',
+            status: 'done',
+            summary: 'Finish calendar review',
+            start: { dateTime: '2026-10-22T09:00:00+03:00' },
+            end: { dateTime: '2026-10-22T10:00:00+03:00' },
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto('/');
+  await page.getByLabel('Go to date').fill('2026-10-20');
+  const month = page.getByRole('button', { name: 'Month', exact: true });
+  await month.click();
+  const schedule = page.getByRole('region', { name: 'Month schedule' });
+  const busyDate = page.getByRole('button', { name: 'Show 2026-10-19, 12 items', exact: true });
+  const busyHeading = page.getByRole('heading', { name: 'Monday 19 October' });
+  const busyDayItems = schedule
+    .locator('.month-agenda-day')
+    .filter({ has: busyHeading })
+    .locator('.month-agenda-event');
+  await expect(busyDayItems).toHaveCount(12);
+  await expect(busyDayItems.nth(7).locator('time')).toHaveText('All day');
+  await expect(schedule.getByRole('button', { name: /Finish calendar review.*Done/ })).toBeVisible();
+  await expect(schedule.getByText('No items scheduled for this day.')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await schedule.getByRole('button', { name: 'Add event on this day' }).click();
+  const editor = page.getByRole('dialog', { name: 'New event' });
+  await expect(editor.getByLabel('Start', { exact: true })).toHaveValue('2026-10-20T09:00');
+  await editor.getByRole('button', { name: 'Close', exact: true }).click();
+  await busyDate.click();
+  await expect(busyHeading).toBeFocused();
+  await expect(busyHeading).toBeInViewport();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await schedule.getByRole('button', { name: 'Back to month dates' }).click();
+  await expect(busyDate).toBeFocused();
+  await expect(busyDate).toBeInViewport();
+
+  await page.getByRole('button', { name: 'Search & filters' }).click();
+  await page.getByRole('textbox', { name: 'Search events in this period' }).fill('Project review 12');
+  await expect(month).toHaveAttribute('aria-pressed', 'true');
+  await expect(schedule.locator('.month-agenda-event')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Clear calendar search' }).click();
+  await expect(schedule.locator('.month-agenda-event')).toHaveCount(13);
+  await page.getByRole('button', { name: 'Search & filters' }).click();
+  await busyDate.click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: '.runtime/screenshots/calendar-month-mobile.png', fullPage: false });
-  await page.locator('.month-agenda-event').last().click();
+  await busyDayItems.last().click();
   await expect(page.getByLabel('Event title', { exact: true })).toHaveValue(/Project review 12/);
 });
 

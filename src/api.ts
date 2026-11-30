@@ -50,27 +50,39 @@ export async function sendChat<T>(
 }
 // Resume only polls the original persisted request; it never re-submits a write.
 export async function waitForChat<T>(key: string, signal: AbortSignal): Promise<T> {
-  for (let attempt = 0; attempt < 360; attempt++) {
+  const replyDeadline = Date.now() + 9 * 60000;
+  for (;;) {
     signal.throwIfAborted();
+    const remaining = replyDeadline - Date.now();
+    if (remaining <= 0) break;
+    const poll = AbortSignal.timeout(Math.min(12000, remaining));
     const state = await api<{ status: string; result?: T; error?: string }>(
       '/chat/requests/' + key,
       undefined,
       'GET',
       undefined,
-      signal,
-    );
-    if (state.status === 'succeeded') return state.result!;
-    if (state.status === 'failed')
+      AbortSignal.any([signal, poll]),
+    ).catch((error: unknown) => {
+      signal.throwIfAborted();
+      if (poll.aborted || (error instanceof ApiError && [500, 502, 503, 504].includes(error.status)))
+        return undefined;
+      throw error;
+    });
+    if (state?.status === 'succeeded') return state.result!;
+    if (state?.status === 'failed')
       throw new ApiError(state.error ?? 'The conversation could not be completed.', 422);
     await new Promise<void>((resolve, reject) => {
       const abort = () => {
         clearTimeout(timer);
         reject(signal.reason ?? new DOMException('Stopped waiting.', 'AbortError'));
       };
-      const timer = setTimeout(() => {
-        signal.removeEventListener('abort', abort);
-        resolve();
-      }, 1500);
+      const timer = setTimeout(
+        () => {
+          signal.removeEventListener('abort', abort);
+          resolve();
+        },
+        Math.min(state ? 1500 : 3000, Math.max(0, replyDeadline - Date.now())),
+      );
       signal.addEventListener('abort', abort, { once: true });
       if (signal.aborted) abort();
     });

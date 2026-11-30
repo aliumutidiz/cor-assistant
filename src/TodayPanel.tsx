@@ -1,9 +1,12 @@
-import { useEffect, useState } from 'react';
-import { api, formatDate } from './api';
+import { useEffect, useMemo, useState } from 'react';
+import { api } from './api';
 import { localDayRange } from '../shared/time';
 import type { CalendarEvent, OperationInput, Operation } from '../shared/contracts';
 import type { MemoryPage } from '../shared/memory';
 import type { PlannerItem } from './PlannerDetail';
+
+const sourceLabels = { program: 'Program', reminder: 'Reminder', routine: 'Routine' };
+
 export function TodayPanel({
   zone,
   revision,
@@ -19,10 +22,14 @@ export function TodayPanel({
   open: (item: CalendarEvent) => void;
   perform: (input: OperationInput) => Promise<Operation | undefined>;
 }) {
-  const [items, setItems] = useState<CalendarEvent[]>([]),
+  const [items, setItems] = useState<(CalendarEvent | PlannerItem)[]>([]),
     [tasks, setTasks] = useState<MemoryPage>({ items: [] });
   const [error, setError] = useState(''),
     [loading, setLoading] = useState(true);
+  const time = useMemo(
+    () => new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' }),
+    [zone],
+  );
   useEffect(() => {
     const abort = new AbortController();
     const load = async () => {
@@ -111,11 +118,13 @@ export function TodayPanel({
             data-source={'source' in item ? String(item.source) : 'calendar'}
             onClick={() => open(item)}
           >
-            <time>{item.start.dateTime ? formatDate(item.start.dateTime, zone) : 'All day'}</time>
+            <time dateTime={item.start.dateTime ?? item.start.date}>
+              {item.start.dateTime ? time.format(new Date(item.start.dateTime)) : 'All day'}
+            </time>
             <strong>{item.summary}</strong>
             <span>
               {'source' in item
-                ? String(item.source) + (item.status === 'done' ? ' · Done' : '')
+                ? sourceLabels[item.source] + (item.status === 'done' ? ' · Done' : '')
                 : 'Google Calendar'}
             </span>
           </button>
@@ -128,7 +137,6 @@ export function TodayPanel({
           {tasks.items.length} {tasks.items.length === 1 ? 'task' : 'tasks'}
         </span>
       </div>
-      <p className="muted">Your open tasks, without automatically scheduling them.</p>
       {tasks.items.map((task) => (
         <div className="today-task" key={task.id}>
           <span>{task.title}</span>

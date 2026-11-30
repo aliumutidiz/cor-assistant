@@ -22,14 +22,14 @@ export async function generateValidated<T>(
         prompt + correction,
         schema,
         signal,
-        conversationKey ? { conversationKey } : undefined,
+        conversationKey && !correction ? { conversationKey } : undefined,
       );
       try {
         return { ...result, output: validate(result.output) };
       } catch (error) {
         if (error instanceof ModelValidationError) throw error;
         if (error instanceof z.ZodError) throw new ModelValidationError(error.issues);
-        if (error instanceof z.ZodError || (error instanceof AppError && error.status === 502))
+        if (error instanceof AppError && error.status === 502)
           throw new AppError(
             502,
             'AGY yanıt biçimi doğrulanamadı. Herhangi bir değişiklik uygulanmadı.',

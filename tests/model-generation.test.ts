@@ -14,12 +14,21 @@ describe('bounded pure model recovery', () => {
         .mockResolvedValueOnce({ output: { unexpected: true } })
         .mockResolvedValueOnce({ output: { message: 'Geçerli yanıt' } }),
     };
-    const result = await generateValidated(provider, 'request', {}, (value) => schema.parse(value), {
-      used: false,
-    });
+    const conversationKey = 'a'.repeat(64);
+    const result = await generateValidated(
+      provider,
+      'request',
+      {},
+      (value) => schema.parse(value),
+      { used: false },
+      undefined,
+      conversationKey,
+    );
     expect(result.output.message).toBe('Geçerli yanıt');
     expect(provider.generate).toHaveBeenCalledTimes(2);
     expect(provider.generate.mock.calls[1][0]).toContain('FORMAT_RECOVERY');
+    expect(provider.generate.mock.calls[0][3]).toEqual({ conversationKey });
+    expect(provider.generate.mock.calls[1][3]).toBeUndefined();
   });
   it('tells the repair turn which contract fields failed without echoing rejected values', async () => {
     const provider = {

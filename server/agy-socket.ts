@@ -15,7 +15,7 @@ export class AgySocketProvider implements ModelProvider {
     if (!this.config.AGY_ENABLED || !this.config.AGY_SOCKET)
       throw new AppError(503, 'AGY bağlantısı kapalı.');
     if (signal?.aborted) throw new AppError(499, 'İstek iptal edildi.');
-    if (this.running) throw new AppError(429, 'Asistan başka bir isteği işliyor.');
+    if (this.running) throw new AppError(429, 'Asistan başka bir isteği işliyor.', false, 'AGY_BUSY');
     if (options && !/^[a-f0-9]{64}$/.test(options.conversationKey))
       throw new AppError(400, 'Invalid conversation scope.');
     const request =

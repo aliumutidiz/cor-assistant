@@ -21,6 +21,21 @@ function harness(outputs: unknown[]) {
   return { store, calendar, routines, operations, assistant, generate };
 }
 describe('skill orchestration', () => {
+  it('starts a fresh provider session per request while keeping relevant local history', async () => {
+    const h = harness([
+      { group: 'conversation' },
+      { message: 'A remembered reply', action: null, read: null },
+      { group: 'conversation' },
+      { message: 'A follow-up reply', action: null, read: null },
+    ]);
+    await h.assistant.chat('My first question', 'first');
+    await h.assistant.chat('Tell me more', 'second');
+    const first = h.generate.mock.calls[1] as unknown[];
+    const second = h.generate.mock.calls[3] as unknown[];
+    expect(second[0]).toContain('A remembered reply');
+    expect(second[3]).not.toEqual(first[3]);
+  });
+
   it('resets model context and native conversation without deleting the archive', async () => {
     const h = harness([
       { group: 'conversation' },

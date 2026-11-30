@@ -5,13 +5,13 @@ C.O.R. is a personal planning workspace. The interface prioritizes readable sche
 ## Layout and navigation
 
 - Desktop pages use a left workspace navigation and a flexible main area capped at 1560 px. The assistant opens on demand or as its own page.
-- At 760 px and below, primary destinations move to a persistent bottom navigation. Additional destinations are available through the workspace menu. Account permissions continue to be enforced by the server.
+- At 760 px and below, primary destinations move to the bottom navigation. More opens the workspace menu directly above it. The search, layer controls and calendar selector open together under Search & filters.
 - Settings use a section navigation on desktop and a labelled native section selector on phones.
 - Optional record metadata belongs in an explicit disclosure. The primary editing task should remain visible first.
 
 ## Calendar
 
-Month cells contain two event previews and an explicit overflow count. Selecting a date displays every matching item in a separate day list; no event is removed from the underlying data. At calendar widths of 1080 px or more, this list appears beside the month. Below that width it follows the overview. On phones, date cells show counts instead of truncated titles. Tapping a day immediately opens its complete list in a labelled, dismissible bottom sheet; no network round trip is required to reveal already-loaded records. The date picker and selected day share one civil-date value.
+Desktop month cells show two event previews and an overflow count. The complete selected-day list appears beside the grid at calendar widths of 1080 px or more and below it at smaller desktop widths. On phones, full-cell date buttons show counts and the month schedule lists items by day beneath the grid. Tapping a date moves focus to its inline schedule, including an empty state for a day without items. Search filters the month in place. The date picker and selected day share one civil-date value, and loaded items are available without an extra request.
 
 Month ranges start on Monday, include the entire selected month and use the number of complete weeks actually required. Months can therefore span four, five or six weeks. The first displayed week must be calculated from the selected month's first date, not the week containing the selected date.
 
@@ -23,7 +23,7 @@ Use the existing theme palette and Geist typography. Maintain visible focus indi
 
 Workspace navigation, assistant overlays and modal dialogs use a deliberate stacking order. Dialog backdrops sit above navigation and chat; dialog contents sit above their backdrop. Opening a dialog focuses its container so its heading is visible and the phone keyboard is not opened before a field is selected. Escape and the labelled close control preserve expected dialog behavior.
 
-Conversation tools are an explicit panel in the assistant header. They close on outside pointer interaction or Escape. Risk-sensitive operations still use the existing server-approved operation flow; presentation changes must not bypass approval, version or idempotency checks.
+Conversation tools open from the assistant header and close on outside pointer interaction or Escape. The phone composer uses a dedicated Send button and Enter inserts a newline on touch devices. When the browser resizes the layout for a keyboard, the assistant keeps the composer visible in the resulting short viewport. Risk-sensitive operations still require the server-approved operation flow.
 
 ## Interaction and responsiveness
 

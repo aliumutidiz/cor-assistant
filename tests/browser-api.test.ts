@@ -1,6 +1,9 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { api } from '../src/api.js';
-afterEach(() => vi.unstubAllGlobals());
+import { api, sendChat } from '../src/api.js';
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 describe('browser API error boundaries', () => {
   it('does not expose HTML proxy responses as JSON syntax errors', async () => {
     vi.stubGlobal(
@@ -14,7 +17,9 @@ describe('browser API error boundaries', () => {
   });
   it('handles an empty successful response without a raw syntax error', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('')));
-    await expect(api('/chat/history')).rejects.toMatchObject({ message: expect.stringContaining('valid response') });
+    await expect(api('/chat/history')).rejects.toMatchObject({
+      message: expect.stringContaining('valid response'),
+    });
   });
   it('keeps valid API error messages', async () => {
     vi.stubGlobal(
@@ -36,5 +41,25 @@ describe('browser API error boundaries', () => {
     fetch.mockReset().mockRejectedValue(new TypeError('network'));
     await expect(api('/chat', { message: 'create' })).rejects.toMatchObject({ status: 503 });
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('keeps checking the original saved request through a proxy outage', async () => {
+    vi.useFakeTimers();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ id: 'saved', status: 'queued' }, { status: 202 }))
+      .mockResolvedValueOnce(new Response('proxy unavailable', { status: 503 }))
+      .mockResolvedValueOnce(new Response('proxy unavailable', { status: 504 }))
+      .mockResolvedValueOnce(Response.json({ status: 'succeeded', result: { message: 'Done' } }));
+    vi.stubGlobal('fetch', fetch);
+    const reply = sendChat('Create a reminder', 'saved', new AbortController().signal, true);
+    const verified = expect(reply).resolves.toEqual({ message: 'Done' });
+    await vi.advanceTimersByTimeAsync(3500);
+    await verified;
+    expect(fetch.mock.calls.map(([url, options]) => [url, options.method])).toEqual([
+      ['/api/chat/requests', 'POST'],
+      ['/api/chat/requests/saved', 'GET'],
+      ['/api/chat/requests/saved', 'GET'],
+      ['/api/chat/requests/saved', 'GET'],
+    ]);
   });
 });

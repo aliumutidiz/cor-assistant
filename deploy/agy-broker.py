@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 SOCKET = '/run/cor-agy/model.sock'
 MAX_REQUEST = 196608
 MAX_OUTPUT = 1048576
-MODEL = os.environ.get('COR_AGY_MODEL', 'gemini-4-hydrogen-low')
+MODEL = os.environ.get('COR_AGY_MODEL', 'gemini-4-hydrogen-medium')
 if not re.fullmatch(r'gemini-[a-z0-9.-]{1,80}', MODEL):
     raise ValueError('Invalid owner-configured AGY model')
 
@@ -50,6 +50,19 @@ class ModelUnavailableError(Exception):
 
 class ModelToolPolicyError(PermissionError):
     pass
+
+
+def decode_output(output):
+    if isinstance(output, str):
+        output = output.strip()
+        fence = re.fullmatch(r'```(?:json)?[ \t]*\r?\n(.*?)\r?\n```', output, re.I | re.S)
+        if fence:
+            output = fence.group(1)
+        try:
+            output = json.loads(output)
+        except ValueError:
+            return None
+    return output if isinstance(output, dict) else None
 
 
 def parse_cli_output(stdout, stderr, code):
@@ -88,13 +101,10 @@ def parse_cli_output(stdout, stderr, code):
     # The CLI's additional schema-formatting pass can wrap an already valid
     # envelope inside message with action=null. Use the complete direct JSON
     # response instead; application schemas remain the execution boundary.
-    output = result.get('structured_output') if 'structured_output' in result else result.get('response')
-    if isinstance(output, str):
-        try:
-            output = json.loads(output)
-        except ValueError:
-            raise ModelOutputError() from None
-    if not isinstance(output, dict):
+    output = decode_output(result.get('response'))
+    if output is None:
+        output = decode_output(result.get('structured_output'))
+    if output is None:
         raise ModelOutputError()
     response = {'output': output, 'usage': result.get('usage')}
     conversation = result.get('conversation_id')
@@ -204,7 +214,7 @@ async def execute(data):
         '/usr/bin/dbus-run-session', '--', '/opt/cor-agent/bin/agy',
         *resume,
         '--input-format', 'stream-json', '--output-format', 'stream-json',
-        '--model', MODEL, '--effort', 'low', '--sandbox',
+        '--model', MODEL, '--sandbox',
         '--disable-slash-commands', '--print-timeout', '90s',
         stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE, start_new_session=True,

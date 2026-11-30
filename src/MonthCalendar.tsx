@@ -1,217 +1,269 @@
-import * as Dialog from '@radix-ui/react-dialog';
-import { X } from '@phosphor-icons/react';
-import { focusDialog } from './dialog-focus';
-import { useMediaQuery } from './use-media-query';
-import { useMemo, useState, useRef, type CSSProperties } from 'react';
+import { ArrowUp, Check, Notebook, Plus } from '@phosphor-icons/react';
+import { useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import type { CalendarEvent } from '../shared/contracts';
 import { dateKey } from '../shared/time';
+import type { PlannerItem } from './PlannerDetail';
+import { useMediaQuery } from './use-media-query';
+
+const dateTitle = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'UTC',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+});
+const sourceLabels = {
+  calendar: 'Google Calendar',
+  program: 'Program',
+  reminder: 'Reminder',
+  routine: 'Routine',
+};
 
 export function MonthCalendar({
   days,
-  anchor,
-  byDay,
+  selected,
+  groups,
   loading,
   incomplete,
+  searching,
   zone,
   onSelect,
   onOpen,
   onDay,
+  onNotes,
+  onAdd,
 }: {
-  days: Date[];
-  anchor: Date;
-  byDay: Map<string, CalendarEvent[]>;
+  days: string[];
+  selected: string;
+  groups: Map<string, { allDay: CalendarEvent[]; timed: CalendarEvent[] }>;
   loading: boolean;
   incomplete: boolean;
-  onSelect: (day: string) => void;
+  searching: boolean;
   zone: string;
+  onSelect: (day: string) => void;
   onOpen: (event: CalendarEvent) => void;
-  onDay: (day: Date) => void;
+  onDay: () => void;
+  onNotes: (day: string) => void;
+  onAdd?: () => void;
 }) {
   const today = dateKey(new Date(), zone);
-  const month = anchor.toISOString().slice(0, 7);
-  const selected = anchor.toISOString().slice(0, 10);
-  const dayEvents = byDay.get(selected) ?? [];
+  const month = selected.slice(0, 7);
+  const narrow = useMediaQuery('(max-width: 760px)');
+  const DayHeading = narrow ? 'h4' : 'h3';
+  const gridRef = useRef<HTMLDivElement>(null);
+  const agendaRef = useRef<HTMLElement>(null);
+  const selectedHeading = useRef<HTMLHeadingElement>(null);
+  const jumpToDay = useRef<string>(null);
   const formatter = useMemo(
     () => new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit' }),
     [zone],
   );
-  const time = (event: CalendarEvent) =>
-    event.start.date ? 'All day' : formatter.format(new Date(event.start.dateTime!));
-  const narrow = useMediaQuery('(max-width: 760px)');
-  const [dayPanelOpen, setDayPanelOpen] = useState(false);
-  const openingDetail = useRef(false);
-  const agendaRef = useRef<HTMLElement>(null);
+  const rows = useMemo(
+    () =>
+      days.map((day) => {
+        const group = groups.get(day);
+        const entries = [
+          ...(group?.allDay ?? []).map((event) => ({ event, time: 'All day' })),
+          ...(group?.timed ?? []).map((event) => {
+            const start = new Date(event.start.dateTime!);
+            return { event, time: dateKey(start, zone) < day ? 'Continues' : formatter.format(start) };
+          }),
+        ];
+        return { day, entries };
+      }),
+    [days, groups, formatter, zone],
+  );
+  const revealDay = () => {
+    const heading = selectedHeading.current;
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: 'start' });
+  };
+  useLayoutEffect(() => {
+    if (jumpToDay.current !== selected) return;
+    jumpToDay.current = null;
+    revealDay();
+  }, [selected]);
   const choose = (day: string) => {
-    openingDetail.current = false;
+    if (narrow) {
+      if (day === selected) revealDay();
+      else jumpToDay.current = day;
+    }
     onSelect(day);
-    if (narrow) setDayPanelOpen(true);
-    else
+    if (!narrow) {
       requestAnimationFrame(() => {
         const node = agendaRef.current;
         if (node && node.getBoundingClientRect().top > innerHeight - 100)
           node.scrollIntoView({ block: 'start' });
       });
+    }
   };
-  const openItem = (event: CalendarEvent) => {
-    openingDetail.current = true;
-    setDayPanelOpen(false);
-    onOpen(event);
+  const returnToDates = () => {
+    gridRef.current
+      ?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
+      ?.focus({ preventScroll: true });
+    gridRef.current?.scrollIntoView({ block: 'start' });
   };
-  const dayTitle = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'UTC',
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  }).format(new Date(selected + 'T12:00:00Z'));
-  const agenda = (inDialog: boolean) => (
-    <section ref={agendaRef} className="month-day-agenda" aria-label="Selected day items" aria-live="polite">
-      {inDialog && (
-        <Dialog.Description className="sr-only">
-          Appointments and plans for the selected day.
-        </Dialog.Description>
-      )}
-      <header>
-        <div>
-          {inDialog ? (
-            <Dialog.Title asChild>
-              <h3>{dayTitle}</h3>
-            </Dialog.Title>
-          ) : (
-            <h3>{dayTitle}</h3>
-          )}
-          <span>
-            {dayEvents.length} {dayEvents.length === 1 ? 'item' : 'items'}
-          </span>
-        </div>
-        <button
-          className="button subtle small"
-          onClick={() => {
-            setDayPanelOpen(false);
-            onDay(new Date(selected + 'T12:00:00Z'));
-          }}
-        >
-          Open day
-        </button>
-        {inDialog && (
-          <Dialog.Close className="icon-button" aria-label="Close day details">
-            <X size={20} />
-          </Dialog.Close>
-        )}
-      </header>
-      {inDialog && incomplete && (
-        <p className="error-text" role="status">
-          Some information could not be refreshed. This day may be incomplete.
-        </p>
-      )}
-      {dayEvents.length ? (
-        dayEvents.map((event) => (
-          <button
-            key={event.id}
-            className="month-agenda-event"
-            data-source={'source' in event ? String(event.source) : 'calendar'}
-            onClick={() => openItem(event)}
-          >
-            <time>{time(event)}</time>
-            <span>
-              <strong>{event.summary}</strong>
-              {event.location && <small>{event.location}</small>}
-            </span>
-          </button>
-        ))
-      ) : (
-        <p className="muted" role="status">
-          {loading
-            ? 'Loading this day…'
-            : incomplete
-              ? 'This day could not be fully loaded. Refresh the calendar to try again.'
-              : 'No items scheduled for this day.'}
-        </p>
-      )}
-    </section>
-  );
+
   return (
     <div className="month-workspace" style={{ '--month-rows': days.length / 7 } as CSSProperties}>
-      <div className="month-grid" aria-label="Month overview">
+      <div className="month-grid" role="group" aria-label="Month overview" ref={gridRef}>
         {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => (
           <div key={day} className="month-weekday">
             {day}
           </div>
         ))}
-        {days.map((day) => {
-          const key = day.toISOString().slice(0, 10);
-          const list = byDay.get(key) ?? [];
-          return (
-            <div
-              key={key}
-              className={
-                'month-day' +
-                (key.slice(0, 7) !== month ? ' outside-month' : '') +
-                (selected === key ? ' selected-day' : '')
-              }
+        {rows.map(({ day, entries }) => (
+          <div
+            key={day}
+            className={
+              'month-day' +
+              (day.slice(0, 7) !== month ? ' outside-month' : '') +
+              (selected === day ? ' selected-day' : '')
+            }
+          >
+            <button
+              className={'month-date' + (day === today ? ' today' : '')}
+              aria-label={`Show ${day}, ${entries.length} ${entries.length === 1 ? 'item' : 'items'}`}
+              aria-pressed={selected === day}
+              aria-current={day === today ? 'date' : undefined}
+              onClick={() => choose(day)}
             >
-              <button
-                className={'month-date' + (key === today ? ' today' : '')}
-                aria-label={`Show ${key}, ${list.length} items`}
-                aria-pressed={selected === key}
-                onClick={() => choose(key)}
-              >
-                {day.getUTCDate()}
-              </button>
+              <span>{Number(day.slice(-2))}</span>
+              {entries.length > 0 && (
+                <span className="month-date-count" aria-hidden="true">
+                  {entries.length}
+                </span>
+              )}
+            </button>
+            {!narrow && (
               <div className="month-previews">
-                {list.slice(0, 2).map((event) => (
+                {entries.slice(0, 2).map(({ event, time }) => (
                   <button
                     key={event.id}
                     className="month-event"
-                    data-source={'source' in event ? String(event.source) : 'calendar'}
-                    title={`${time(event)} · ${event.summary}`}
-                    onClick={() => openItem(event)}
+                    data-source={(event as PlannerItem).source ?? 'calendar'}
+                    title={`${time} · ${event.summary}`}
+                    onClick={() => onOpen(event)}
                   >
-                    <time>{time(event)}</time>
+                    <time>{time}</time>
                     <span>{event.summary}</span>
                   </button>
                 ))}
-                {list.length > 2 && (
+                {entries.length > 2 && (
                   <button
                     className="month-more"
-                    aria-label={`Show all ${list.length} items on ${key}`}
-                    onClick={() => choose(key)}
+                    aria-label={`Show all ${entries.length} items on ${day}`}
+                    onClick={() => choose(day)}
                   >
-                    +{list.length - 2} more
+                    +{entries.length - 2} more
                   </button>
                 )}
               </div>
-              {list.length > 0 && (
-                <button
-                  className="month-mobile-count"
-                  aria-label={`Show all ${list.length} items on ${key}`}
-                  onClick={() => choose(key)}
-                >
-                  {list.length}
-                  <span className="month-count-dot" />
-                </button>
+            )}
+          </div>
+        ))}
+      </div>
+      <section
+        ref={agendaRef}
+        className="month-day-agenda"
+        aria-label={narrow ? 'Month schedule' : 'Selected day items'}
+      >
+        {narrow && <h3 className="month-schedule-title">Month schedule</h3>}
+        {rows
+          .filter(
+            ({ day, entries }) => day === selected || (narrow && day.startsWith(month) && entries.length),
+          )
+          .map(({ day, entries }) => (
+            <div className="month-agenda-day" data-selected={day === selected} key={day}>
+              <header>
+                <div>
+                  <DayHeading
+                    className="month-agenda-heading"
+                    tabIndex={-1}
+                    ref={day === selected ? selectedHeading : undefined}
+                  >
+                    {dateTitle.format(new Date(day + 'T12:00:00Z'))}
+                  </DayHeading>
+                  {!narrow && (
+                    <span>
+                      {entries.length} {entries.length === 1 ? 'item' : 'items'}
+                    </span>
+                  )}
+                </div>
+                {day === selected && (
+                  <div className="month-agenda-controls">
+                    {narrow && (
+                      <>
+                        <button
+                          className="icon-button"
+                          aria-label="Back to month dates"
+                          onClick={returnToDates}
+                        >
+                          <ArrowUp size={18} />
+                        </button>
+                        <button
+                          className="icon-button"
+                          aria-label={`Notes for ${day}`}
+                          onClick={() => onNotes(day)}
+                        >
+                          <Notebook size={18} />
+                        </button>
+                      </>
+                    )}
+                    <button className="button subtle small" onClick={onDay}>
+                      Open day
+                    </button>
+                  </div>
+                )}
+              </header>
+              {entries.map(({ event, time }) => {
+                const item = event as Partial<PlannerItem>;
+                const source = item.source ?? 'calendar';
+                return (
+                  <button
+                    key={event.id}
+                    className="month-agenda-event"
+                    data-source={source}
+                    onClick={() => onOpen(event)}
+                  >
+                    <time>{time}</time>
+                    <span>
+                      <strong>{event.summary}</strong>
+                      <small>
+                        {sourceLabels[source]}
+                        {event.location && <> · {event.location}</>}
+                        {item.status === 'done' && (
+                          <span className="month-event-done">
+                            {' '}
+                            · <Check size={13} aria-hidden="true" /> Done
+                          </span>
+                        )}
+                      </small>
+                    </span>
+                  </button>
+                );
+              })}
+              {!entries.length && (
+                <div className="month-agenda-empty">
+                  <p className="muted" role="status">
+                    {loading
+                      ? 'Loading this day…'
+                      : incomplete
+                        ? 'This day could not be fully loaded.'
+                        : searching
+                          ? 'No matching items on this day.'
+                          : 'No items scheduled for this day.'}
+                  </p>
+                  {narrow && !loading && !incomplete && !searching && onAdd && (
+                    <button className="button subtle" onClick={onAdd}>
+                      <Plus size={16} aria-hidden="true" /> Add event on this day
+                    </button>
+                  )}
+                </div>
               )}
             </div>
-          );
-        })}
-      </div>
-      {narrow && dayPanelOpen ? (
-        <Dialog.Root open onOpenChange={setDayPanelOpen}>
-          <Dialog.Portal>
-            <Dialog.Overlay className="modal-overlay" />
-            <Dialog.Content
-              className="modal-content month-day-sheet"
-              onOpenAutoFocus={focusDialog}
-              onCloseAutoFocus={(event) => {
-                if (openingDetail.current) event.preventDefault();
-              }}
-            >
-              {agenda(true)}
-            </Dialog.Content>
-          </Dialog.Portal>
-        </Dialog.Root>
-      ) : (
-        agenda(false)
-      )}
+          ))}
+      </section>
     </div>
   );
 }

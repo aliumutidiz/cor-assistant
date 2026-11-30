@@ -59,7 +59,7 @@ test('workspace pages and editors stay usable across desktop and phone layouts',
       'Settings',
       'Assistant',
     ]) {
-      if (width < 761) await page.getByRole('button', { name: 'Workspace menu', exact: true }).click();
+      if (width < 761) await page.getByRole('button', { name: 'More pages', exact: true }).click();
       await page
         .getByRole('navigation', { name: 'Workspace', exact: true })
         .getByRole('button', { name, exact: true })

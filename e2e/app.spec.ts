@@ -72,11 +72,12 @@ test('mobile navigation, dialogs and assistant fit the viewport', async ({ page 
   await expect(page.getByRole('heading', { name: 'Calendar' })).toBeVisible();
   await page.screenshot({ path: '.runtime/screenshots/mobile.png', fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.getByRole('button', { name: 'Ask C.O.R.', exact: true }).click();
+  const navigation = page.getByRole('navigation', { name: 'Quick navigation' });
+  await navigation.getByRole('button', { name: 'Assistant', exact: true }).click();
   await page.getByLabel('Message C.O.R.').fill('Bugünümü özetle');
   await page.getByRole('button', { name: 'Send message' }).click();
   await expect(page.getByRole('log')).toContainText('doğrulama bekliyor', { timeout: 12000 });
-  await page.getByRole('button', { name: 'Close assistant' }).click();
+  await navigation.getByRole('button', { name: 'Calendar', exact: true }).click();
   await page.getByRole('button', { name: 'Add event', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(

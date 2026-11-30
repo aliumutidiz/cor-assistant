@@ -2,12 +2,18 @@
 
 Status: **CONSOLE ADAPTER VERIFIED; OPERATOR-ACCEPTED UNSUPPORTED INTEGRATION**
 
-## Current transport — 2026-11-25
+## Current configuration
 
-The native broker now defaults to `gemini-4-hydrogen-low`, verified in the owner's
-available model list. An operator can set `COR_AGY_MODEL` in the root-managed broker
-service environment; application callers cannot override it. Low effort and the
-existing paid-credit rejection remain in effect.
+The native broker defaults to `gemini-4-hydrogen-medium`. An operator can set
+`COR_AGY_MODEL` in the root-managed broker service environment. The pinned slug
+selects the reasoning tier and is the only model setting passed to the CLI.
+Confirm availability using the dedicated Linux account's `agy models` list before
+updating the running broker. Paid-credit fallback remains disabled.
+
+## Transport verification - 2026-11-25
+
+The owner's available model list contained `gemini-4-hydrogen-low` during this
+verification.
 
 A real two-class weekly timetable request exposed schema-mode responses that
 encoded the complete proposal inside `message` while leaving `action` null. That

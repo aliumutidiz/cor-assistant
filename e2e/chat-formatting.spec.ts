@@ -38,6 +38,7 @@ test('renders safe Markdown in a compact assistant and shows verified operation 
     await route.fulfill({ json: value });
   });
   await page.goto('/');
+  await page.getByRole('button', { name: /Ask C.O.R./ }).click();
   const body = page.locator('.message.assistant .markdown-body');
   await expect(body.locator('strong')).toHaveText('Haftalık plan');
   await expect(body.locator('li')).toHaveCount(2);

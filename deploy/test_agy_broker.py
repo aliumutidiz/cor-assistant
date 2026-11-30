@@ -17,6 +17,9 @@ class BrokerOutputTests(unittest.TestCase):
         output = {'message': 'Program proposal', 'action': {'kind': 'memory.create'}, 'read': None}
         result = {'event': 'result', 'result': {'status': 'SUCCESS', 'response': json.dumps(output)}}
         self.assertEqual(broker['parse_cli_output'](json.dumps(result).encode(), b'', 0)['output'], output)
+        result['result']['structured_output'] = {'message': json.dumps(output), 'action': None, 'read': None}
+        self.assertEqual(broker['parse_cli_output'](json.dumps(result).encode(), b'', 0)['output'], output)
+        del result['result']['structured_output']
         result['result']['response'] = 'Example: ' + json.dumps(output)
         with self.assertRaises(broker['ModelOutputError']):
             broker['parse_cli_output'](json.dumps(result).encode(), b'', 0)
@@ -28,6 +31,15 @@ class BrokerOutputTests(unittest.TestCase):
         output = {'message': 'Günaydın'}
         for value in (output, json.dumps(output)):
             self.assertEqual(broker['parse_cli_output'](b'CLI starting\n' + self.result(value), b'', 0)['output'], output)
+
+    def test_only_a_complete_json_fence_can_wrap_the_response(self):
+        output = {'message': 'Hello', 'read': None, 'action': None}
+        fence = '`' * 3
+        wrapped = f'{fence}json\n{json.dumps(output)}\n{fence}'
+        self.assertEqual(broker['parse_cli_output'](self.result(wrapped), b'', 0)['output'], output)
+        for value in ('Here it is:\n' + wrapped, wrapped + '\nExtra text', f'{fence}\n[1]\n{fence}'):
+            with self.subTest(value=value), self.assertRaises(broker['ModelOutputError']):
+                broker['parse_cli_output'](self.result(value), b'', 0)
 
     def test_resume_metadata_is_separate_from_model_output(self):
         conversation = '055a398f-db14-4c5f-abbb-1bf03f8120a7'

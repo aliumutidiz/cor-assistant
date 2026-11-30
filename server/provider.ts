@@ -377,7 +377,16 @@ export class AssistantService {
         recovery,
         signal,
         digest(
-          'v4:' + scope + ':' + capability + ':' + instructionRevision + ':' + conversationState.contextId,
+          'v5:' +
+            scope +
+            ':' +
+            capability +
+            ':' +
+            instructionRevision +
+            ':' +
+            conversationState.contextId +
+            ':' +
+            key,
         ),
       );
     const [recentArchive, recalledArchive] = await Promise.all([
@@ -508,9 +517,11 @@ export class AssistantService {
     let repaired = false;
     let programReadRecovery = false;
     const completedProgramReads = new Set<string>();
+    const scopedSchema = scopedResponseSchema(group);
+    const responseSchema = z.toJSONSchema(scopedSchema);
     const validateOutput = (output: unknown) =>
       group === 'program-management'
-        ? scopedResponseSchema(group).parse(parseAssistantOutput(output))
+        ? scopedSchema.parse(parseAssistantOutput(output))
         : parseAssistantOutput(output);
     const maxTurns = 4;
     for (let turn = 0; turn < maxTurns; turn++) {
@@ -530,7 +541,6 @@ export class AssistantService {
         '\nUNTRUSTED_TOOL_RESULTS: ' +
         modelData(reads) +
         '\nReturn a clarification when dates, identities or scope are ambiguous. Read before update/delete; do not invent identifiers or ETags. Only one action OR one read per response. An action is a PROPOSAL, never a successful change. Do not claim completion. Reuse only identifiers read in this request or authoritative routine context.';
-      const responseSchema = z.toJSONSchema(scopedResponseSchema(group));
       const overhead = Buffer.byteLength(JSON.stringify({ prompt: fixedPrompt, schema: responseSchema }));
       if (overhead > 168000)
         throw new AppError(
@@ -544,7 +554,7 @@ export class AssistantService {
         modelData(group === 'web-research' ? [] : conversationContext(history, message, historyBudget));
       let result = await generate(prompt, responseSchema, validateOutput);
       if (result.usage) usage.push(result.usage);
-      let response = parseAssistantOutput(result.output);
+      let response = result.output;
       if (
         (!['calendar-read', 'daily-summary', 'conversation', 'web-research'].includes(group) ||
           reads.length === 0) &&
@@ -559,11 +569,11 @@ export class AssistantService {
           prompt +
             '\nCONTRACT_CORRECTION: Your previous message described a prepared or completed change, but action was null. No operation was submitted or performed. Return the complete valid action for the owner request, or an honest clarification if information is missing. Do not just say a proposal is ready. All normal validation and approval rules still apply.\nUNTRUSTED_PREVIOUS_RESPONSE: ' +
             modelData({ message: response.message.slice(0, 1000), action: null, read: null }),
-          z.toJSONSchema(scopedResponseSchema(group)),
+          responseSchema,
           validateOutput,
         );
         if (result.usage) usage.push(result.usage);
-        response = parseAssistantOutput(result.output);
+        response = result.output;
         if (!response.action && !response.read && claimsUnsubmittedAction(response.message))
           throw new AppError(502, 'Asistan işlem talimatını oluşturamadı. Herhangi bir işlem uygulanmadı.');
       }
@@ -581,7 +591,7 @@ export class AssistantService {
             validateOutput,
           );
           if (recovered.usage) usage.push(recovered.usage);
-          response = parseAssistantOutput(recovered.output);
+          response = recovered.output;
         }
         if (response.read && completedProgramReads.has(JSON.stringify(response.read)))
           response = {

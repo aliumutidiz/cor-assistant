@@ -148,7 +148,9 @@ const tabs = [
   ['voice', 'Voice'],
   ['sharing', 'Shared access'],
 ] as const;
+export type SettingsSection = (typeof tabs)[number][0];
 export function SettingsWorkspace({
+  initialSection = 'profile',
   profile,
   connections,
   account,
@@ -157,6 +159,7 @@ export function SettingsWorkspace({
   signOut,
   sharing,
 }: {
+  initialSection?: SettingsSection;
   profile: ReactNode;
   connections: (section: string) => ReactNode;
   account: ReactNode;
@@ -165,7 +168,7 @@ export function SettingsWorkspace({
   signOut?: () => Promise<void>;
   sharing?: ReactNode;
 }) {
-  const [tab, setTab] = useState<string>('profile');
+  const [tab, setTab] = useState<string>(initialSection);
   return (
     <div className="settings-workspace">
       <label className="settings-mobile-picker">

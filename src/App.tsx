@@ -41,9 +41,11 @@ import {
   Gear,
   Lightning,
   List,
+  SlidersHorizontal,
   Plus,
   ShieldCheck,
   Spinner,
+  Sun,
   Trash,
   X,
   CaretLeft,
@@ -78,28 +80,27 @@ import {
   type Session,
 } from './api';
 import {
-  eventOnDay,
   eventLanes,
   eventInRange,
-  eventsByDay,
   calendarDayGroups,
   calendarWindow,
   nextCalendarDay,
 } from '../shared/calendar-layout';
 import { exportCalendar } from '../shared/calendar-export';
 import { operationMessage } from '../shared/operation-message';
-import { AgyPanel, type AgyStatus } from './AgyPanel';
+import type { AgyStatus } from './AgyPanel';
 import { CalendarCache } from './calendar-cache';
 import { PlannerDetail, type PlannerItem } from './PlannerDetail';
 import { TodayPanel } from './TodayPanel';
 import { SharingSettings } from './SharingSettings';
 import { GoogleConnectionHealth } from './GoogleConnectionHealth';
 import { ThemeControl } from './ThemeControl';
-import { ProfileSettings, SettingsWorkspace } from './SettingsWorkspace';
+import { ProfileSettings, SettingsWorkspace, type SettingsSection } from './SettingsWorkspace';
 const MemoryPanel = lazy(() => import('./MemoryPanel').then((module) => ({ default: module.MemoryPanel })));
 const ConnectionSettings = lazy(() =>
   import('./ConnectionSettings').then((module) => ({ default: module.ConnectionSettings })),
 );
+const AgyPanel = lazy(() => import('./AgyPanel').then((module) => ({ default: module.AgyPanel })));
 type Message = {
   id?: string;
   exchangeId?: string;
@@ -181,13 +182,27 @@ export function App() {
   const [s, setS] = useState<Session>();
   const [page, setPage] = useWorkspacePage();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const workspaceNav = useRef<HTMLElement>(null);
+  const morePages = useRef<HTMLButtonElement>(null);
+  const closeMobileMenu = useCallback(() => {
+    setMobileMenuOpen(false);
+    if (morePages.current?.getClientRects().length) morePages.current.focus();
+  }, []);
+  useLayoutEffect(() => {
+    if (!mobileMenuOpen) return;
+    workspaceNav.current?.querySelector<HTMLButtonElement>('button')?.focus();
+  }, [mobileMenuOpen]);
+  const [calendarOptionsOpen, setCalendarOptionsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>();
   useEffect(() => {
     setMobileMenuOpen(false);
+    setCalendarOptionsOpen(false);
     setChatOpen(false);
     setEventEditor(undefined);
     setRoutineEditor(undefined);
     setPlannerDetail(undefined);
     setAdvanced(false);
+    if (page !== 'settings') setSettingsSection(undefined);
     window.scrollTo({ top: 0, left: 0 });
   }, [page]);
   const [calendars, setCalendars] = useState<Calendar[]>([]);
@@ -229,6 +244,7 @@ export function App() {
     else setEventEditor(event);
   };
   const [eventSearch, setEventSearch] = useState('');
+  const calendarSearchInput = useRef<HTMLInputElement>(null);
   const [eventsLoading, setEventsLoading] = useState(false);
   const [eventsError, setEventsError] = useState('');
   const eventsRequest = useRef(0);
@@ -300,6 +316,7 @@ export function App() {
   const [olderLoading, setOlderLoading] = useState(false);
   const historyRequest = useRef(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const assistantVisible = chatOpen || page === 'assistant';
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const messagesViewport = useRef<HTMLDivElement>(null);
   const messagesContent = useRef<HTMLDivElement>(null);
@@ -312,7 +329,7 @@ export function App() {
       view.scrollTop = prependHeight.current.top + view.scrollHeight - prependHeight.current.height;
       prependHeight.current = undefined;
     } else if (stickToLatest.current) view.scrollTop = view.scrollHeight;
-  }, [messages, loading, chatOpen]);
+  }, [messages, loading, assistantVisible]);
   useLayoutEffect(() => {
     const content = messagesContent.current,
       view = messagesViewport.current;
@@ -322,7 +339,7 @@ export function App() {
     });
     observer.observe(content);
     return () => observer.disconnect();
-  }, [loading, chatOpen]);
+  }, [loading, assistantVisible]);
   const [agyStatus, setAgyStatus] = useState<AgyStatus>();
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>();
   useEffect(() => {
@@ -339,14 +356,16 @@ export function App() {
     }
   }, []);
   useEffect(() => {
-    if (!s) return;
+    if (!s || (!assistantVisible && page !== 'settings')) return;
     void refreshAgy();
     const interval = setInterval(() => void refreshAgy(), 30000);
     return () => clearInterval(interval);
-  }, [s, refreshAgy]);
+  }, [s, assistantVisible, page, refreshAgy]);
   const [prompt, setPrompt] = useState('');
   useChatDraft(s?.owner, prompt, setPrompt);
   const [chatBusy, setChatBusy] = useState(false);
+  const [chatResumeNotice, setChatResumeNotice] = useState<{ message: string; retry: boolean }>();
+  const [chatResumeAttempt, setChatResumeAttempt] = useState(0);
   const historySyncFailed = useChatSync(!!s?.chatSync && !historyLoading, s?.owner, (snapshot) => {
     if (historyRequest.current || snapshot.context.version < contextVersion.current) return;
     const changed = contextVersion.current > 0 && snapshot.context.version !== contextVersion.current;
@@ -364,6 +383,17 @@ export function App() {
   const chatAbort = useRef<AbortController | null>(null);
   const activeChatRequest = useRef<string | undefined>(undefined);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const focusWhenOpened = useRef(false);
+  const openComposer = useCallback(() => {
+    if (inputRef.current?.getClientRects().length) inputRef.current.focus();
+    else focusWhenOpened.current = true;
+    setChatOpen(true);
+  }, []);
+  useLayoutEffect(() => {
+    if (!assistantVisible || !focusWhenOpened.current) return;
+    focusWhenOpened.current = false;
+    inputRef.current?.focus();
+  }, [assistantVisible]);
   const calendarScroll = useRef<HTMLDivElement>(null);
   const zone = s?.preferences.timeZone ?? 'Europe/Istanbul';
   useEffect(() => {
@@ -587,17 +617,16 @@ export function App() {
     const listener = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setChatOpen(false);
-        setMobileMenuOpen(false);
+        if (morePages.current?.getAttribute('aria-expanded') === 'true') closeMobileMenu();
       }
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
-        setChatOpen(true);
-        inputRef.current?.focus();
+        openComposer();
       }
     };
     window.addEventListener('keydown', listener);
     return () => window.removeEventListener('keydown', listener);
-  }, []);
+  }, [closeMobileMenu, openComposer]);
   useEffect(() => {
     if (!actionFeedback) return;
     const current = operations.find((op) => op.id === actionFeedback.id);
@@ -672,12 +701,13 @@ export function App() {
     e?.preventDefault();
     if (s?.actor?.role === 'viewer') return;
     const message = value ?? prompt;
-    if (!message.trim() || chatBusy || historyLoading || historyError) return;
+    if (!message.trim() || activeChatRequest.current || chatBusy || historyLoading || historyError) return;
     const requestId = crypto.randomUUID();
     const exchangeId = s?.actor?.memberId
       ? `chat:web:member:${s.actor.memberId}:${requestId}`
       : 'chat:web:' + requestId;
-    setPrompt('');
+    setChatResumeNotice(undefined);
+    if (value === undefined) setPrompt('');
     setChatOpen(true);
     stickToLatest.current = true;
     setMessages((m) =>
@@ -711,6 +741,13 @@ export function App() {
     } catch (e) {
       if (s?.asyncChat && e instanceof ApiError && e.status < 500 && ![401, 403, 429].includes(e.status))
         pendingChat(s.owner, null);
+      if (s?.asyncChat && pendingChat(s.owner) === requestId) {
+        setChatResumeNotice({
+          message: 'The reply may still be running. You can check the original request.',
+          retry: true,
+        });
+        return;
+      }
       setMessages((m) => [
         ...m,
         {
@@ -730,65 +767,76 @@ export function App() {
     }
   };
   const resumedChat = useRef<string | undefined>(undefined);
+  const chatOwner = s?.owner;
+  const asyncChatEnabled = s?.asyncChat;
   useEffect(() => {
-    if (!s?.asyncChat || historyLoading) return;
-    const id = pendingChat(s.owner);
+    if (!asyncChatEnabled || !chatOwner || historyLoading) return;
+    const id = pendingChat(chatOwner);
     if (!id || resumedChat.current === id || activeChatRequest.current === id) return;
     resumedChat.current = id;
     setChatBusy(true);
+    setChatResumeNotice(undefined);
     const abort = new AbortController();
     chatAbort.current = abort;
     void waitForChat<{ message: string; operation?: Operation }>(id, abort.signal)
       .then(async (response) => {
-        pendingChat(s.owner, null);
-        const rows = await api<Message[]>('/chat/history');
+        const rows = await api<Message[]>('/chat/history', undefined, 'GET', undefined, abort.signal);
         if (abort.signal.aborted) return;
+        pendingChat(chatOwner, null);
         setMessages((previous) => reconcileMessages(previous, rows));
         setOlderBefore(rows.length === 50 ? rows[0].id : undefined);
         if (response.operation?.status === 'awaiting_approval') setPage('history');
         await refresh();
       })
       .catch((e) => {
-        if (abort.signal.aborted) return;
-        if (e instanceof ApiError && [404, 422].includes(e.status)) pendingChat(s.owner, null);
-        setHistoryError(e.message);
+        if (chatAbort.current !== abort) return;
+        const terminal = e instanceof ApiError && [404, 422].includes(e.status);
+        if (terminal) {
+          pendingChat(chatOwner, null);
+          window.dispatchEvent(new Event('cor:chat-refresh'));
+        }
+        setChatResumeNotice({
+          message: abort.signal.aborted
+            ? 'Stopped waiting. The saved request may still run.'
+            : (e as Error).message,
+          retry: !terminal,
+        });
       })
       .finally(() => {
-        if (!abort.signal.aborted) setChatBusy(false);
+        if (chatAbort.current === abort) setChatBusy(false);
       });
     return () => {
+      if (chatAbort.current === abort) chatAbort.current = null;
       abort.abort();
       resumedChat.current = undefined;
     };
-  }, [s, historyLoading, refresh]);
-  const todayEvents = events.filter((e) => eventOnDay(e, dateKey(new Date(), zone), zone));
+  }, [asyncChatEnabled, chatOwner, historyLoading, refresh, chatResumeAttempt, setPage]);
+  const calendarQuery = eventSearch.trim().toLocaleLowerCase('tr');
   const matchingEvents = useMemo(
     () =>
-      events.filter((e) =>
-        (e.summary + ' ' + (e.location ?? ''))
-          .toLocaleLowerCase('tr')
-          .includes(eventSearch.toLocaleLowerCase('tr')),
-      ),
-    [events, eventSearch],
+      calendarQuery
+        ? events.filter((event) =>
+            (event.summary + ' ' + (event.location ?? '')).toLocaleLowerCase('tr').includes(calendarQuery),
+          )
+        : events,
+    [events, calendarQuery],
   );
-  const dayGroups = useMemo(
-    () =>
-      eventsByDay(
-        matchingEvents,
-        days.map((day) => day.toISOString().slice(0, 10)),
-        zone,
-      ),
-    [matchingEvents, days, zone],
-  );
+  const calendarDayKeys = useMemo(() => days.map((day) => day.toISOString().slice(0, 10)), [days]);
   const timelineGroups = useMemo(
-    () =>
-      calendarDayGroups(
-        matchingEvents,
-        ['day', 'week'].includes(view) ? days.map((day) => day.toISOString().slice(0, 10)) : [],
-        zone,
-      ),
-    [matchingEvents, days, zone, view],
+    () => calendarDayGroups(matchingEvents, view === 'agenda' ? [] : calendarDayKeys, zone),
+    [matchingEvents, calendarDayKeys, zone, view],
   );
+  const openDayNotes = (day: string) =>
+    setNotesContext({ target: { type: 'day', day }, title: 'Day · ' + day });
+  const calendarSearchActive = Boolean(calendarQuery);
+  const addSelectedDayEvent = () =>
+    setEventEditor({
+      summary: '',
+      id: '',
+      calendarId,
+      start: { dateTime: zonedISO(selectedDay + 'T09:00', zone) },
+      end: { dateTime: zonedISO(selectedDay + 'T10:00', zone) },
+    });
 
   const pending = operations.filter((o) => o.status === 'awaiting_approval');
   if (loading)
@@ -860,21 +908,12 @@ export function App() {
           <img src="/brand/orbit.svg" alt="" width={38} height={38} />
           <span>C.O.R.</span>
         </a>
-        <button
-          className="mobile-menu-toggle icon-button"
-          aria-label="Workspace menu"
-          aria-expanded={mobileMenuOpen}
-          aria-controls="workspace-navigation"
-          onClick={() => setMobileMenuOpen((v) => !v)}
-        >
-          {mobileMenuOpen ? <X size={24} /> : <List size={24} />}
-        </button>
         <span className="section-label">WORKSPACE</span>
-        <nav id="workspace-navigation" aria-label="Workspace">
+        <nav id="workspace-navigation" aria-label="Workspace" ref={workspaceNav}>
           {(
             [
               { id: 'assistant', label: 'Assistant', icon: ChatCircle },
-              { id: 'today', label: 'Today', icon: CalendarBlank },
+              { id: 'today', label: 'Today', icon: Sun },
               { id: 'calendar', label: 'Calendar', icon: CalendarBlank },
               { id: 'reminders', label: 'Reminders', icon: Bell },
               { id: 'routines', label: 'Routines', icon: Lightning },
@@ -887,7 +926,11 @@ export function App() {
             <button
               key={n.id}
               className={page === n.id ? 'nav-item active' : 'nav-item'}
-              onClick={() => setPage(n.id)}
+              aria-current={page === n.id ? 'page' : undefined}
+              onClick={() => {
+                setPage(n.id);
+                if (mobileMenuOpen) closeMobileMenu();
+              }}
             >
               <n.icon size={20} weight={page === n.id ? 'duotone' : 'regular'} />
               {n.label}
@@ -919,10 +962,13 @@ export function App() {
           <ThemeControl />
         </div>
       </aside>
+      {mobileMenuOpen && (
+        <div className="mobile-menu-backdrop" onClick={closeMobileMenu} aria-hidden="true" />
+      )}
       <nav className="mobile-navigation" aria-label="Quick navigation">
         {(
           [
-            { id: 'today', label: 'Today', icon: CalendarBlank },
+            { id: 'today', label: 'Today', icon: Sun },
             { id: 'calendar', label: 'Calendar', icon: CalendarBlank },
             { id: 'assistant', label: 'Assistant', icon: ChatCircle },
             { id: 'routines', label: 'Routines', icon: Lightning },
@@ -941,11 +987,13 @@ export function App() {
           </button>
         ))}
         <button
+          ref={morePages}
           aria-label="More pages"
           aria-expanded={mobileMenuOpen}
+          aria-controls="workspace-navigation"
           onClick={() => setMobileMenuOpen((v) => !v)}
         >
-          <List size={23} />
+          {mobileMenuOpen ? <X size={23} /> : <List size={23} />}
           <span>More</span>
         </button>
       </nav>
@@ -972,8 +1020,8 @@ export function App() {
           <button
             className="command-trigger"
             onClick={() => {
-              setChatOpen((v) => !v);
-              inputRef.current?.focus();
+              if (chatOpen) setChatOpen(false);
+              else openComposer();
             }}
           >
             <ChatCircle size={17} /> Ask C.O.R. <kbd>Ctrl K</kbd>
@@ -1003,15 +1051,7 @@ export function App() {
                 <button
                   disabled={s.actor?.role === 'viewer'}
                   className="button primary"
-                  onClick={() =>
-                    setEventEditor({
-                      summary: '',
-                      id: '',
-                      calendarId,
-                      start: { dateTime: zonedISO(selectedDay + 'T09:00', zone) },
-                      end: { dateTime: zonedISO(selectedDay + 'T10:00', zone) },
-                    })
-                  }
+                  onClick={addSelectedDayEvent}
                 >
                   <Plus size={17} />
                   Add event
@@ -1095,43 +1135,12 @@ export function App() {
           )}
           {page === 'calendar' && (
             <>
-              <div className="day-overview">
-                <div className="overview-date">
-                  <span>
-                    {new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'long' }).format(new Date())}
-                  </span>
-                  <strong>
-                    {new Intl.DateTimeFormat('en-GB', {
-                      timeZone: zone,
-                      day: 'numeric',
-                      month: 'long',
-                    }).format(new Date())}
-                  </strong>
-                </div>
-                <div className="overview-copy">
-                  <span className="mini-label">TODAY</span>
-                  <p>
-                    {todayEvents.length
-                      ? `${todayEvents.length} event${todayEvents.length === 1 ? '' : 's'} on your calendar today.`
-                      : 'No events today.'}
-                  </p>
-                  <small>
-                    {s?.googleConnected
-                      ? 'Refresh your calendar to see the latest changes.'
-                      : 'Add an event to start planning.'}
-                  </small>
-                </div>
-                <button className="text-button" onClick={() => void send(undefined, 'Summarize my day.')}>
-                  <ChatCircle size={18} />
-                  Summarize today <ArrowRight size={15} />
-                </button>
-              </div>
               <section
                 className="calendar-panel"
                 aria-label="Calendar"
                 aria-busy={eventsLoading || localLoading}
               >
-                <div className="calendar-toolbar">
+                <div className={'calendar-toolbar' + (view === 'day' || view === 'week' ? ' has-now' : '')}>
                   <div className="period-navigation">
                     <h2>
                       {new Intl.DateTimeFormat('en-GB', {
@@ -1196,17 +1205,35 @@ export function App() {
                   <button className="icon-button" aria-label="Refresh calendar" onClick={refreshCalendar}>
                     <ArrowsClockwise size={18} />
                   </button>
-                </div>
-                <div className="calendar-context-bar">
                   <button
-                    className="text-button"
-                    onClick={() =>
-                      setNotesContext({
-                        target: { type: 'day', day: selectedDay },
-                        title: 'Day · ' + selectedDay,
-                      })
-                    }
+                    className="calendar-options-toggle icon-button"
+                    aria-label="Search & filters"
+                    title="Search & filters"
+                    aria-expanded={calendarOptionsOpen}
+                    aria-controls="calendar-options"
+                    data-active={calendarSearchActive || Object.values(layers).some((visible) => !visible)}
+                    onClick={() => setCalendarOptionsOpen((v) => !v)}
                   >
+                    <SlidersHorizontal size={20} />
+                  </button>
+                </div>
+                <div
+                  id="calendar-options"
+                  className={'calendar-context-bar' + (calendarOptionsOpen ? ' is-expanded' : '')}
+                >
+                  {calendars.length > 1 && (
+                    <label className="mobile-calendar-choice">
+                      Calendar
+                      <select value={calendarId} onChange={(e) => setCalendarId(e.target.value)}>
+                        {calendars.map((calendar) => (
+                          <option key={calendar.id} value={calendar.id}>
+                            {calendar.summary}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <button className="text-button" onClick={() => openDayNotes(selectedDay)}>
                     Notes · {selectedDay}
                   </button>
                   <div className="planner-layers" aria-label="Calendar layers">
@@ -1233,18 +1260,31 @@ export function App() {
                       </label>
                     ))}
                   </div>
-                  <label className="calendar-search">
-                    <MagnifyingGlass size={17} />
+                  <div className="calendar-search">
+                    <MagnifyingGlass size={17} aria-hidden="true" />
                     <input
+                      ref={calendarSearchInput}
                       aria-label="Search events in this period"
                       placeholder="Search this period…"
                       value={eventSearch}
                       onChange={(e) => {
                         setEventSearch(e.target.value);
-                        if (e.target.value) setView('agenda');
+                        if (e.target.value.trim() && view !== 'month') setView('agenda');
                       }}
                     />
-                  </label>
+                    {eventSearch && (
+                      <button
+                        className="icon-button"
+                        aria-label="Clear calendar search"
+                        onClick={() => {
+                          setEventSearch('');
+                          calendarSearchInput.current?.focus();
+                        }}
+                      >
+                        <X size={17} />
+                      </button>
+                    )}
+                  </div>
                   <span className="calendar-sync-status" role="status" aria-live="polite">
                     {eventsLoading || localLoading ? 'Updating…' : `${events.length} items`}
                   </span>
@@ -1301,18 +1341,18 @@ export function App() {
                   </div>
                 ) : view === 'month' ? (
                   <MonthCalendar
-                    days={days}
-                    anchor={anchor}
-                    byDay={dayGroups}
+                    days={calendarDayKeys}
+                    selected={selectedDay}
+                    groups={timelineGroups}
                     loading={eventsLoading || localLoading}
                     incomplete={Boolean(eventsError || localError || localPartial)}
+                    searching={calendarSearchActive}
                     zone={zone}
                     onSelect={setSelectedDay}
                     onOpen={openCalendarItem}
-                    onDay={(day) => {
-                      setSelectedDay(day.toISOString().slice(0, 10));
-                      setView('day');
-                    }}
+                    onDay={() => setView('day')}
+                    onNotes={openDayNotes}
+                    onAdd={s.actor?.role === 'viewer' ? undefined : addSelectedDayEvent}
                   />
                 ) : (
                   <div className={'week-scroll ' + (view === 'day' ? 'single-day' : '')} ref={calendarScroll}>
@@ -1352,12 +1392,7 @@ export function App() {
                             className="day-note-button"
                             aria-label={'Notes for ' + d.toISOString().slice(0, 10)}
                             title={'Notes for ' + d.toISOString().slice(0, 10)}
-                            onClick={() =>
-                              setNotesContext({
-                                target: { type: 'day', day: d.toISOString().slice(0, 10) },
-                                title: 'Day · ' + d.toISOString().slice(0, 10),
-                              })
-                            }
+                            onClick={() => openDayNotes(d.toISOString().slice(0, 10))}
                           >
                             <Notebook size={16} aria-hidden />
                           </button>
@@ -1631,13 +1666,7 @@ export function App() {
                   <strong>Manage routines in conversation too.</strong>
                   <p>Try “Send a daily briefing at 09:00.” The assistant connection must be active.</p>
                 </div>
-                <button
-                  className="text-button"
-                  onClick={() => {
-                    setChatOpen(true);
-                    inputRef.current?.focus();
-                  }}
-                >
+                <button className="text-button" onClick={openComposer}>
                   Ask C.O.R. <ArrowRight size={16} />
                 </button>
               </div>
@@ -1823,6 +1852,8 @@ export function App() {
           )}
           {page === 'settings' && !s.actor?.memberId && (
             <SettingsWorkspace
+              key={settingsSection}
+              initialSection={settingsSection}
               sharing={<SharingSettings />}
               profile={
                 <ProfileSettings session={s} perform={perform} refresh={async () => setS(await session())} />
@@ -1836,7 +1867,11 @@ export function App() {
                   />
                 </Suspense>
               )}
-              assistant={<AgyPanel status={agyStatus} refresh={refreshAgy} />}
+              assistant={
+                <Suspense fallback={<p role="status">Loading assistant settings…</p>}>
+                  <AgyPanel status={agyStatus} refresh={refreshAgy} />
+                </Suspense>
+              }
               voice={<VoiceSettingsPanel onChange={setVoiceStatus} />}
               account={
                 <>
@@ -1893,7 +1928,7 @@ export function App() {
       </main>
       <aside
         aria-label="Assistant conversation"
-        className={'assistant-panel ' + (chatOpen || page === 'assistant' ? 'open' : '')}
+        className={'assistant-panel ' + (assistantVisible ? 'open' : '')}
       >
         <header className="assistant-topbar">
           <div className="assistant-heading">
@@ -1901,8 +1936,8 @@ export function App() {
               <ChatCircle size={21} />
             </span>
             <div>
-              <strong>C.O.R. Assistant</strong>
-              <small>{s?.agyEnabled ? 'AGY enabled' : 'Awaiting verification'}</small>
+              <strong>Assistant</strong>
+              {!s.agyEnabled && <small>AI replies are off</small>}
             </div>
             <button
               className="icon-button close-assistant"
@@ -1946,6 +1981,16 @@ export function App() {
             </button>
           </div>
         )}
+        {chatResumeNotice && (
+          <div className="notice" role="status">
+            {chatResumeNotice.message}{' '}
+            {chatResumeNotice.retry && (
+              <button className="text-button" onClick={() => setChatResumeAttempt((attempt) => attempt + 1)}>
+                Check for reply
+              </button>
+            )}
+          </div>
+        )}
         {historyError && (
           <div className="error-banner" role="alert">
             Could not load conversation history.{' '}
@@ -1976,21 +2021,26 @@ export function App() {
         )}
         {agyStatus?.active && (
           <div className="notice" role="status">
-            AGY console is open. Chat waits for the session; close the console when you finish signing in.
+            The assistant is waiting while the sign-in window is open.
           </div>
         )}
         {agyStatus?.connection?.state === 'auth_required' && (
           <div className="error-banner" role="alert">
-            AGY session closed.{' '}
-            <button
-              className="text-button"
-              onClick={() => {
-                setPage('settings');
-                setChatOpen(false);
-              }}
-            >
-              Sign in again in Settings
-            </button>
+            {s.actor?.memberId
+              ? 'Ask the workspace owner to sign the assistant in again.'
+              : 'The assistant needs you to sign in again.'}{' '}
+            {!s.actor?.memberId && (
+              <button
+                className="text-button"
+                onClick={() => {
+                  setSettingsSection('assistant');
+                  setPage('settings');
+                  setChatOpen(false);
+                }}
+              >
+                Open sign-in settings
+              </button>
+            )}
           </div>
         )}
         <div
@@ -2005,6 +2055,28 @@ export function App() {
           }}
         >
           <div ref={messagesContent}>
+            {!messages.length && !historyLoading && !historyError && (
+              <div className="assistant-welcome">
+                <span className="assistant-welcome-icon">
+                  <ChatCircle size={28} />
+                </span>
+                <h2>How can I help?</h2>
+                <div className="suggestions" aria-label="Suggested messages">
+                  {["What's on my calendar today?", ...(s.agyEnabled ? ['Show my routines'] : [])].map(
+                    (t) => (
+                      <button
+                        key={t}
+                        disabled={s.actor?.role === 'viewer'}
+                        onClick={() => void send(undefined, t)}
+                      >
+                        {t}
+                        <ArrowRight size={15} />
+                      </button>
+                    ),
+                  )}
+                </div>
+              </div>
+            )}
             {olderBefore && (
               <button
                 className="text-button"
@@ -2046,7 +2118,11 @@ export function App() {
                     {formatDate(m.createdAt, zone)}
                   </small>
                 )}
-                {m.role === 'assistant' ? <MarkdownMessage text={m.text} /> : <p dir="auto">{m.text}</p>}
+                {m.role === 'assistant' ? (
+                  assistantVisible && <MarkdownMessage text={m.text} />
+                ) : (
+                  <p dir="auto">{m.text}</p>
+                )}
                 {m.role === 'assistant' && <CopyReply text={m.text} />}
                 {m.role === 'assistant' && voiceStatus?.enabled && voiceStatus.configured && (
                   <VoiceButton text={m.text} voice={voiceStatus.voice} />
@@ -2056,7 +2132,10 @@ export function App() {
             {chatBusy && (
               <div className="thinking">
                 <Spinner className="spin" size={16} />
-                Working on your request… <button onClick={() => chatAbort.current?.abort()}>Cancel</button>
+                Working on your request…{' '}
+                <button onClick={() => chatAbort.current?.abort()}>
+                  {asyncChatEnabled ? 'Stop waiting' : 'Cancel'}
+                </button>
               </div>
             )}
           </div>
@@ -2074,17 +2153,6 @@ export function App() {
             Jump to latest ↓
           </button>
         )}
-        {messages.length < 3 && (
-          <div className="suggestions" aria-label="Suggested messages">
-            <small className="muted">Suggested messages · choose to send</small>
-            {['Summarize my day', 'Show my routines'].map((t) => (
-              <button key={t} onClick={() => void send(undefined, t)}>
-                {t}
-                <ArrowRight size={15} />
-              </button>
-            ))}
-          </div>
-        )}
         <form className="chat-form" onSubmit={(e) => void send(e)}>
           <label className="sr-only" htmlFor="chat-input">
             Message C.O.R.
@@ -2099,7 +2167,12 @@ export function App() {
             placeholder="Message C.O.R.…"
             maxLength={6000}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              if (
+                e.key === 'Enter' &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing &&
+                !window.matchMedia('(pointer: coarse)').matches
+              ) {
                 e.preventDefault();
                 void send();
               }
